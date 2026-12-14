@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      window.addEventListener(
+        'error',
+        function (event) {
+          var filename = (event && event.filename) || '';
+          var stack = (event && event.error && event.error.stack) || '';
+          var isExtensionError =
+            filename.indexOf('chrome-extension://') === 0 ||
+            (!filename && stack.indexOf('chrome-extension://') !== -1);
+          if (isExtensionError) {
+            event.preventDefault();
+            event.stopImmediatePropagation();
+          }
+        },
+        true
+      );
+    </script>
+    <title>SmartHMS — Smart Hospital Management System</title>
+    <meta
+      name="description"
+      content="Clinical hospital management platform with Sehat Card verification, doctor-assistant directory, and role-based care portals."
+    />
+    <meta property="og:title" content="SmartHMS — Smart Hospital Management System" />
+    <meta
+      property="og:description"
+      content="Clinical hospital management platform with Sehat Card verification, doctor-assistant directory, and role-based care portals."
+    />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400..700&family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased selection:bg-teal-100 selection:text-teal-900">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

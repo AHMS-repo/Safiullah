@@ -1,0 +1,6 @@
+{
+  "name": "SmartHMS — Smart Hospital Management System",
+  "description": "Clinical hospital management platform with Sehat Card verification, doctor-assistant directory, and role-based care portals.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

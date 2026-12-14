@@ -1,0 +1,1 @@
+# SmartHMS FastAPI Backend Package
