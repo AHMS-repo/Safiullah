@@ -1,15 +1,11 @@
 import { createContext, useContext, useEffect, useState } from 'react';
-import axiosClient, { isNetworkOrOfflineError } from '../api/axiosClient';
-import { DEMO_ACCOUNTS, PATIENT_QUEUE_MOCK } from '../data/mockData';
+import axiosClient from '../api/axiosClient';
 import {
   VALID_ROLES,
-  generateMRNumber,
   validatePatientRegistration,
 } from '../utils/hmsHelpers';
 
 const STORAGE_SESSION_KEY = 'smarthms_auth_session';
-const STORAGE_PATIENTS_KEY = 'smarthms_registered_patients';
-
 const AuthContext = createContext(null);
 
 function readStoredSession() {
@@ -17,31 +13,20 @@ function readStoredSession() {
     const raw = localStorage.getItem(STORAGE_SESSION_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
-    if (parsed && parsed.token && VALID_ROLES.includes(parsed.role)) {
+    if (parsed && parsed.token && !String(parsed.token).startsWith('smarthms-demo-') && VALID_ROLES.includes(parsed.role)) {
       return parsed;
     }
+    localStorage.removeItem(STORAGE_SESSION_KEY);
     return null;
   } catch {
     return null;
-  }
-}
-
-function readStoredPatients() {
-  try {
-    const raw = localStorage.getItem(STORAGE_PATIENTS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
   }
 }
 
 function normalizeAuthSession(payload, fallbackRole = null) {
   const userObj = payload?.user || payload || {};
   const role = userObj.role || fallbackRole;
-  const token =
-    payload?.access_token || payload?.token || userObj.token || null;
+  const token = payload?.access_token || payload?.token || userObj.token || null;
 
   return {
     token,
@@ -58,9 +43,7 @@ function normalizeAuthSession(payload, fallbackRole = null) {
     cnic: userObj.cnic ?? null,
     city: userObj.city ?? null,
     bloodGroup: userObj.bloodGroup ?? userObj.blood_group ?? null,
-    sehatCardEligible: Boolean(
-      userObj.sehatCardEligible ?? userObj.sehat_card_active
-    ),
+    sehatCardEligible: Boolean(userObj.sehatCardEligible ?? userObj.sehat_card_active),
     sehatCardNumber: userObj.sehatCardNumber ?? null,
     sehatCardRemainingPkr: userObj.sehatCardRemainingPkr ?? 0,
     assistantName: userObj.assistantName ?? null,
@@ -70,9 +53,6 @@ function normalizeAuthSession(payload, fallbackRole = null) {
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(() => readStoredSession());
-  const [registeredPatients, setRegisteredPatients] = useState(() =>
-    readStoredPatients()
-  );
 
   useEffect(() => {
     try {
@@ -82,52 +62,14 @@ export function AuthProvider({ children }) {
         localStorage.removeItem(STORAGE_SESSION_KEY);
       }
     } catch {
-      // Ignore storage quota errors
+      // Ignore storage errors
     }
   }, [user]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(
-        STORAGE_PATIENTS_KEY,
-        JSON.stringify(registeredPatients)
-      );
-    } catch {
-      // Ignore storage quota errors
-    }
-  }, [registeredPatients]);
-
-  const buildLocalDemoSession = (role) => {
-    const template = DEMO_ACCOUNTS[role];
-    if (!template) {
-      return { success: false, error: `Unsupported role: ${role}` };
-    }
-    const sessionUser = normalizeAuthSession(template, template.role);
-    setUser(sessionUser);
-    return { success: true, user: sessionUser };
-  };
-
-  const quickLogin = async (role) => {
-    try {
-      const response = await axiosClient.post(`/api/auth/demo-login/${role}`);
-      const sessionUser = normalizeAuthSession(response.data, role);
-      if (sessionUser?.token && VALID_ROLES.includes(sessionUser.role)) {
-        setUser(sessionUser);
-        return { success: true, user: sessionUser };
-      }
-    } catch (error) {
-      if (!isNetworkOrOfflineError(error)) {
-        return {
-          success: false,
-          error:
-            error?.response?.data?.detail ||
-            `Unable to sign in as demo ${role}.`,
-        };
-      }
-    }
-
-    return buildLocalDemoSession(role);
-  };
+  const quickLogin = async () => ({
+    success: false,
+    error: 'Demo login is disabled. Please sign in with your registered credentials.',
+  });
 
   const login = async (email, password) => {
     const normalizedEmail = String(email || '').trim().toLowerCase();
@@ -147,130 +89,65 @@ export function AuthProvider({ children }) {
         setUser(sessionUser);
         return { success: true, user: sessionUser };
       }
+      return { success: false, error: 'Invalid server response.' };
     } catch (error) {
-      if (!isNetworkOrOfflineError(error)) {
-        return {
-          success: false,
-          error:
-            error?.response?.data?.detail || 'Invalid email or password.',
-        };
-      }
+      return {
+        success: false,
+        error: error?.response?.data?.detail || 'Invalid email or password, or backend server is offline.',
+      };
     }
-
-    // Offline / Vite Preview fallback credentials
-    const emailAliases = {
-      'doctor@smarthms.pk': DEMO_ACCOUNTS.doctor,
-      'dr.hamza@smarthms.pk': DEMO_ACCOUNTS.doctor,
-      'patient@smarthms.pk': DEMO_ACCOUNTS.patient,
-    };
-
-    const demoMatch =
-      emailAliases[normalizedEmail] ||
-      Object.values(DEMO_ACCOUNTS).find(
-        (acct) => acct.email.toLowerCase() === normalizedEmail
-      );
-
-    if (demoMatch) {
-      if (rawPassword.length < 4) {
-        return {
-          success: false,
-          error:
-            'Invalid credentials. Password must be at least 4 characters.',
-        };
-      }
-      return buildLocalDemoSession(demoMatch.role);
-    }
-
-    const customPatient = registeredPatients.find(
-      (p) =>
-        p.email.toLowerCase() === normalizedEmail && p.password === rawPassword
-    );
-    if (customPatient) {
-      const { password: _removed, ...safePatient } = customPatient;
-      setUser(safePatient);
-      return { success: true, user: safePatient };
-    }
-
-    return {
-      success: false,
-      error:
-        'No account matched those credentials. Use a Demo Login button or register a new patient account.',
-    };
   };
 
-  const registerPatient = (formData) => {
+  const registerPatient = async (formData) => {
     const validation = validatePatientRegistration(formData);
     if (!validation.valid) {
       return { success: false, errors: validation.errors };
     }
 
-    const emailNormalized = formData.email.trim().toLowerCase();
-    const emailTaken =
-      Object.values(DEMO_ACCOUNTS).some(
-        (a) => a.email.toLowerCase() === emailNormalized
-      ) ||
-      registeredPatients.some(
-        (p) => p.email.toLowerCase() === emailNormalized
-      );
-
-    if (emailTaken) {
-      return {
-        success: false,
-        errors: { email: 'An account with this email already exists.' },
-      };
+    try {
+      const response = await axiosClient.post('/api/auth/register', {
+        name: formData.name.trim(),
+        email: formData.email.trim().toLowerCase(),
+        password: formData.password,
+        phone: formData.phone.trim(),
+        cnic: formData.cnic.trim(),
+        dob: formData.dob,
+        gender: formData.gender,
+        blood_group: formData.bloodGroup,
+        address: formData.address.trim(),
+        city: formData.city.trim(),
+        payment_mode: formData.sehatCardEligible ? 'sehat_card' : 'self_pay',
+      });
+      const sessionUser = normalizeAuthSession(response.data, 'patient');
+      if (sessionUser?.token) {
+        setUser(sessionUser);
+        return { success: true, user: sessionUser };
+      }
+      return { success: false, errors: { email: 'Registration failed.' } };
+    } catch (error) {
+      const detail = error?.response?.data?.detail || 'Could not register patient account.';
+      return { success: false, errors: { email: detail } };
     }
-
-    const existingMRs = [
-      ...PATIENT_QUEUE_MOCK.map((item) => item.mr_number),
-      ...registeredPatients.map((item) => item.mr_number),
-      DEMO_ACCOUNTS.patient.mr_number,
-    ];
-    const mrNumber = generateMRNumber(existingMRs);
-    const cnicDigits = formData.cnic.replace(/\D/g, '').slice(0, 5);
-
-    const newPatientRecord = {
-      token: `smarthms-patient-${mrNumber.toLowerCase()}-${Date.now()}`,
-      role: 'patient',
-      name: formData.name.trim(),
-      mr_number: mrNumber,
-      email: emailNormalized,
-      password: formData.password,
-      title: 'Registered Patient',
-      department: 'OPD Patient Portal',
-      phone: formData.phone.trim(),
-      cnic: formData.cnic.trim(),
-      dob: formData.dob,
-      gender: formData.gender,
-      bloodGroup: formData.bloodGroup,
-      address: formData.address.trim(),
-      city: formData.city.trim(),
-      sehatCardEligible: Boolean(formData.sehatCardEligible),
-      sehatCardNumber: formData.sehatCardEligible
-        ? `QSC-${cnicDigits}-109240`
-        : null,
-      sehatCardRemainingPkr: formData.sehatCardEligible ? 1000000 : 0,
-    };
-
-    setRegisteredPatients((prev) => [...prev, newPatientRecord]);
-    const { password: _removed, ...sessionUser } = newPatientRecord;
-    setUser(sessionUser);
-    return { success: true, user: sessionUser };
   };
 
   const logout = () => {
     setUser(null);
   };
 
-  const value = {
-    user,
-    isAuthenticated: Boolean(user && user.token),
-    quickLogin,
-    login,
-    registerPatient,
-    logout,
-  };
-
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider
+      value={{
+        user,
+        isAuthenticated: Boolean(user && user.token),
+        quickLogin,
+        login,
+        registerPatient,
+        logout,
+      }}
+    >
+      {children}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

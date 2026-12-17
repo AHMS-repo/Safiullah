@@ -225,7 +225,7 @@ def seed_default_users() -> None:
 
 @asynccontextmanager
 async def lifespan(app_instance: FastAPI):
-    seed_default_users()
+    pass  # Demo seeding disabled
     yield
 
 
